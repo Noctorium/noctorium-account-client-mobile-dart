@@ -1,0 +1,124 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:noctorium_account/app.dart';
+import 'package:noctorium_account/screens/account.dart';
+import 'package:noctorium_account/service.dart';
+import 'package:noctorium_account/store.dart';
+import 'package:noctorium_account/theme.dart';
+import 'package:noctorium_account/update.dart';
+
+/// The service as a test sees it: answers made up here, and every request written down.
+class FakeAccount {
+  final requests = <http.Request>[];
+  Map<String, Object?> user = {
+    'id': 7,
+    'email': 'robin@example.test',
+    'displayName': 'Robin Vale',
+    'avatarUrl': null,
+    'hasPassword': true,
+    'twoStep': {'totp': true, 'telegram': false},
+    'linked': {'discord': true, 'telegram': false},
+  };
+
+  late final client = MockClient((request) async {
+    requests.add(request);
+    return switch ((request.method, request.url.path)) {
+      ('GET', '/api/auth/me') => http.Response(jsonEncode({'user': user}), 200),
+      ('GET', '/api/scrobblers') => http.Response(jsonEncode({'lastfm': {'username': 'robinvale', 'sessionKey': 'k'}, 'listenbrainz': null}), 200),
+      ('POST', '/api/account/profile') when jsonDecode(request.body)['action'] == 'password' =>
+        http.Response(jsonEncode({'ok': true, 'token': 'token-2'}), 200),
+      ('POST', '/api/account/profile') when jsonDecode(request.body)['action'] == 'delete' => http.Response(jsonEncode({'ok': true}), 200),
+      ('POST', '/api/account/profile') => http.Response(jsonEncode({'error': 'That password is not right.'}), 400),
+      _ => http.Response('{}', 200),
+    };
+  });
+}
+
+Widget app(FakeAccount fake, MemoryTokenStore tokens) => AccountApp(
+      deps: Dependencies(
+        service: NoctoriumService(baseUrl: 'https://stats.example.test', accountBaseUrl: 'https://account.example.test', client: fake.client),
+        tokens: tokens,
+        version: '0.0.0',
+        openLink: (_) async => true,
+        updates: null,
+      ),
+    );
+
+void main() {
+  testWidgets('signed in, it reads the account and shows every card', (tester) async {
+    tester.view.physicalSize = const Size(1080, 4200);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    final fake = FakeAccount();
+    await tester.pumpWidget(app(fake, MemoryTokenStore('token-1')));
+    await tester.pumpAndSettle();
+    expect(fake.requests.map((r) => r.url.path), containsAll(['/api/auth/me', '/api/scrobblers']));
+    for (final words in ['Robin Vale', 'Profile', 'Two-step verification', 'Scrobbling', 'Linked as robinvale', 'Delete the account']) {
+      expect(find.text(words), findsWidgets, reason: words);
+    }
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/account.png'));
+  }, tags: 'golden');
+
+  testWidgets('a password change keeps the token it hands back, and a refusal says why', (tester) async {
+    tester.view.physicalSize = const Size(1080, 4200);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    final fake = FakeAccount();
+    final tokens = MemoryTokenStore('token-1');
+    await tester.pumpWidget(app(fake, tokens));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.widgetWithText(TextField, 'New password'), 'a-new-password');
+    await tester.enterText(find.widgetWithText(TextField, 'The new password again'), 'a-new-password');
+    await tester.enterText(find.widgetWithText(TextField, 'Your current password').first, 'the-old-one');
+    await tester.ensureVisible(find.text('Change password'));
+    await tester.tap(find.text('Change password'));
+    await tester.pumpAndSettle();
+    final sent = fake.requests.lastWhere((r) => r.url.path == '/api/account/profile');
+    expect(jsonDecode(sent.body), containsPair('current', 'the-old-one'));
+    expect(await tokens.read(), 'token-2');
+    expect(find.text('Done.'), findsOneWidget);
+
+    await tester.enterText(find.widgetWithText(TextField, 'New email'), 'new@example.test');
+    await tester.ensureVisible(find.text('Change email'));
+    await tester.tap(find.text('Change email'));
+    await tester.pumpAndSettle();
+    expect(find.text('That password is not right.'), findsOneWidget);
+  });
+
+  testWidgets('deleting asks for the phrase, then signs out', (tester) async {
+    tester.view.physicalSize = const Size(1080, 4200);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    final fake = FakeAccount();
+    final tokens = MemoryTokenStore('token-1');
+    await tester.pumpWidget(app(fake, tokens));
+    await tester.pumpAndSettle();
+    final button = find.widgetWithText(OutlinedButton, 'Delete my account');
+    expect(tester.widget<OutlinedButton>(button).onPressed, isNull);
+    await tester.enterText(find.widgetWithText(TextField, 'Type "$deletePhrase" to confirm'), deletePhrase);
+    await tester.pump();
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(await tokens.read(), isNull);
+    expect(find.text('Your account was deleted.'), findsOneWidget);
+  });
+
+  test('the account reads its two-step and links', () {
+    final profile = Profile.fromMe({
+      'hasPassword': true,
+      'twoStep': {'totp': false, 'telegram': true},
+      'linked': {'discord': false, 'telegram': true},
+    });
+    expect(profile.asksForCode, isTrue);
+    expect(profile.telegram && !profile.discord, isTrue);
+    expect(Night.accent, isNotNull);
+    expect(UpdateChecker, isNotNull);
+  });
+}
