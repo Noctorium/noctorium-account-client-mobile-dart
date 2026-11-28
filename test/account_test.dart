@@ -99,6 +99,9 @@ void main() {
     await tester.pumpWidget(app(fake, tokens));
     await tester.pumpAndSettle();
     final button = find.widgetWithText(OutlinedButton, 'Delete my account');
+    // The foot of a long page, which a list only builds once it is scrolled to.
+    await tester.scrollUntilVisible(button, 400, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     expect(tester.widget<OutlinedButton>(button).onPressed, isNull);
     await tester.enterText(find.widgetWithText(TextField, 'Type "$deletePhrase" to confirm'), deletePhrase);
     await tester.pump();
