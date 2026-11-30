@@ -24,6 +24,9 @@ class FakeAccount {
     'linked': {'discord': true, 'telegram': false},
   };
 
+  /// What else is answered, by path.
+  final answers = <String, Object?>{};
+
   late final client = MockClient((request) async {
     requests.add(request);
     return switch ((request.method, request.url.path)) {
@@ -33,7 +36,7 @@ class FakeAccount {
         http.Response(jsonEncode({'ok': true, 'token': 'token-2'}), 200),
       ('POST', '/api/account/profile') when jsonDecode(request.body)['action'] == 'delete' => http.Response(jsonEncode({'ok': true}), 200),
       ('POST', '/api/account/profile') => http.Response(jsonEncode({'error': 'That password is not right.'}), 400),
-      _ => http.Response('{}', 200),
+      _ => http.Response(jsonEncode(answers[request.url.path] ?? {}), 200),
     };
   });
 }
@@ -88,6 +91,43 @@ void main() {
     await tester.tap(find.text('Change email'));
     await tester.pumpAndSettle();
     expect(find.text('That password is not right.'), findsOneWidget);
+  });
+
+  testWidgets('people are found and followed back', (tester) async {
+    tester.view.physicalSize = const Size(1080, 4200);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    final fake = FakeAccount();
+    fake.user.addAll({
+      'username': 'robin',
+      'private': false,
+      'people': {'friends': 0, 'followers': 1, 'following': 0},
+    });
+    Map<String, Object?> bo(bool friends) =>
+        {'username': 'bo', 'name': 'Bo', 'avatarUrl': null, 'private': true, 'following': friends, 'followsYou': true, 'friends': friends};
+    fake.answers['/api/people'] = {'people': [bo(false)]};
+    fake.answers['/api/people/bo'] = {'person': bo(true)};
+    await tester.pumpWidget(app(fake, MemoryTokenStore('token-1')));
+    await tester.pumpAndSettle();
+    // Below the fold, which a list only builds once it is scrolled to.
+    await tester.scrollUntilVisible(find.text('Private profile'), 400, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(fake.requests.where((r) => r.url.path == '/api/people').single.url.query, 'list=friends');
+    await tester.enterText(find.widgetWithText(TextField, 'Find people by username or name'), 'bo & co');
+    await tester.ensureVisible(find.byTooltip('Find'));
+    await tester.tap(find.byTooltip('Find'));
+    await tester.pumpAndSettle();
+    expect(fake.requests.last.url.queryParameters, {'q': 'bo & co'});
+    expect(find.text('@bo · Follows you'), findsOneWidget);
+    await tester.tap(find.text('Follow back'));
+    await tester.pumpAndSettle();
+    expect(find.text('@bo · Friends'), findsOneWidget);
+    final sent = fake.requests.lastWhere((r) => r.url.path == '/api/people/bo');
+    expect(sent.method, 'POST');
+    expect(jsonDecode(sent.body), {'action': 'follow'});
+    await tester.tap(find.text('Private profile'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(fake.requests.lastWhere((r) => r.url.path == '/api/account/profile').body), {'action': 'privacy', 'private': true});
   });
 
   testWidgets('deleting asks for the phrase, then signs out', (tester) async {

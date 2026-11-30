@@ -13,6 +13,7 @@ import '../service.dart';
 import '../theme.dart';
 import '../update.dart';
 import '../widgets/mark.dart';
+import 'people.dart';
 
 /// What deleting asks to be typed, as the service checks it.
 const deletePhrase = 'delete my account';
@@ -25,6 +26,9 @@ class Profile {
     this.telegramCodes = false,
     this.discord = false,
     this.telegram = false,
+    this.username,
+    this.private = false,
+    this.people = const {},
   });
 
   factory Profile.fromMe(Map<String, dynamic> user) {
@@ -35,6 +39,13 @@ class Profile {
       telegramCodes: flag('twoStep', 'telegram'),
       discord: flag('linked', 'discord'),
       telegram: flag('linked', 'telegram'),
+      username: user['username'] as String?,
+      private: user['private'] == true,
+      people: {
+        if (user['people'] case final Map<String, dynamic> people)
+          for (final MapEntry(:key, :value) in people.entries)
+            if (value is int) key: value,
+      },
     );
   }
 
@@ -43,6 +54,15 @@ class Profile {
   final bool telegramCodes;
   final bool discord;
   final bool telegram;
+
+  /// What people find the account by; none from a service from before usernames.
+  final String? username;
+
+  /// Private: the rest of the profile is for friends.
+  final bool private;
+
+  /// How many friends, followers and following there are.
+  final Map<String, int> people;
 
   /// Whether a change of email, password or deleting needs a two-step code as well as the password.
   bool get asksForCode => totp || telegramCodes;
@@ -95,6 +115,7 @@ class _AccountScreenState extends State<AccountScreen> {
   List<String>? _backupCodes;
 
   final _name = TextEditingController();
+  final _username = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
@@ -115,7 +136,7 @@ class _AccountScreenState extends State<AccountScreen> {
 
   @override
   void dispose() {
-    for (final c in [_name, _email, _password, _confirm, _current, _code, _listenBrainz, _delete]) {
+    for (final c in [_name, _username, _email, _password, _confirm, _current, _code, _listenBrainz, _delete]) {
       c.dispose();
     }
     super.dispose();
@@ -130,7 +151,12 @@ class _AccountScreenState extends State<AccountScreen> {
       final user = me['user'];
       setState(() {
         _account = Account.fromJson(user) ?? _account;
-        if (user is Map<String, dynamic>) _profile = Profile.fromMe(user);
+        if (user is Map<String, dynamic>) {
+          final was = _profile?.username ?? '';
+          _profile = Profile.fromMe(user);
+          // Kept while something else is typed over it.
+          if (_username.text == was) _username.text = _profile?.username ?? '';
+        }
         if (_name.text.isEmpty) _name.text = _account?.displayName ?? '';
         _scrobblers = scrobblers;
       });
@@ -205,6 +231,7 @@ class _AccountScreenState extends State<AccountScreen> {
               const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
             else ...[
               _card('Profile', _profileCard(profile)),
+              if (profile.username != null) _card('People', _peopleCard(profile)),
               _card('Two-step verification', _twoStepCard(profile), detail: profile.asksForCode ? 'On' : 'Off'),
               _card('Scrobbling', _scrobblingCard()),
               _card('Delete the account', _deleteCard(profile)),
@@ -332,6 +359,30 @@ class _AccountScreenState extends State<AccountScreen> {
             _profileAction('password', {'current': _current.text, 'password': _password.text, 'code': _codeOrNull});
           }),
         ]),
+      ];
+
+  List<Widget> _peopleCard(Profile profile) => [
+        _field(_username, 'Username'),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: _main('Save username', () => _profileAction('username', {'username': _username.text.trim()})),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Private profile'),
+          subtitle: Text(
+            profile.private ? 'Only friends see the rest of your profile. People can still find you.' : 'Public: everyone on Noctorium sees your profile.',
+            style: const TextStyle(color: Night.subtext, fontSize: 13),
+          ),
+          value: profile.private,
+          onChanged: _busy ? null : (private) => _profileAction('privacy', {'private': private}),
+        ),
+        const SizedBox(height: 8),
+        PeopleFinder(
+          ask: (path, [body]) => _service.call(_token, body == null ? 'GET' : 'POST', path, body: body),
+          counts: profile.people,
+          onChanged: _read,
+        ),
       ];
 
   List<Widget> _twoStepCard(Profile profile) => [

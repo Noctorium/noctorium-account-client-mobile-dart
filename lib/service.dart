@@ -279,7 +279,8 @@ class NoctoriumService {
   /// Listening goes to the statistics server, signing in and the rest of the account to the account server.
   Uri endpoint(String path) {
     final server = path == '/api/stats' ? base : account;
-    return server.replace(path: '${server.path}$path');
+    final asked = Uri.parse(path);
+    return server.replace(path: '${server.path}${asked.path}', query: asked.hasQuery ? asked.query : null);
   }
 
   Map<String, String> headers({String? token, bool json = false}) => {
