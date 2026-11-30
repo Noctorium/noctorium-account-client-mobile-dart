@@ -125,6 +125,8 @@ void main() {
     final sent = fake.requests.lastWhere((r) => r.url.path == '/api/people/bo');
     expect(sent.method, 'POST');
     expect(jsonDecode(sent.body), {'action': 'follow'});
+    await tester.ensureVisible(find.text('Private profile'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Private profile'));
     await tester.pumpAndSettle();
     expect(jsonDecode(fake.requests.lastWhere((r) => r.url.path == '/api/account/profile').body), {'action': 'privacy', 'private': true});
