@@ -2,6 +2,7 @@
 /// and the password; two-step verification; the Last.fm and ListenBrainz linked for scrobbling; and deleting.
 library;
 
+import '../app_icon.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -234,6 +235,7 @@ class _AccountScreenState extends State<AccountScreen> {
               if (profile.username != null) _card('People', _peopleCard(profile)),
               _card('Two-step verification', _twoStepCard(profile), detail: profile.asksForCode ? 'On' : 'Off'),
               _card('Scrobbling', _scrobblingCard()),
+      _card('App icon', const [AppIconPicker()]),
               _card('Delete the account', _deleteCard(profile)),
             ],
             FutureBuilder<Release?>(

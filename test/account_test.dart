@@ -53,21 +53,21 @@ Widget app(FakeAccount fake, MemoryTokenStore tokens) => AccountApp(
 
 void main() {
   testWidgets('signed in, it reads the account and shows every card', (tester) async {
-    tester.view.physicalSize = const Size(1080, 4200);
+    tester.view.physicalSize = const Size(1080, 4800);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
     final fake = FakeAccount();
     await tester.pumpWidget(app(fake, MemoryTokenStore('token-1')));
     await tester.pumpAndSettle();
     expect(fake.requests.map((r) => r.url.path), containsAll(['/api/auth/me', '/api/scrobblers']));
-    for (final words in ['Robin Vale', 'Profile', 'Two-step verification', 'Scrobbling', 'Linked as robinvale', 'Delete the account']) {
+    for (final words in ['Robin Vale', 'Profile', 'Two-step verification', 'Scrobbling', 'Linked as robinvale', 'App icon', 'Delete the account']) {
       expect(find.text(words), findsWidgets, reason: words);
     }
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/account.png'));
   }, tags: 'golden');
 
   testWidgets('a password change keeps the token it hands back, and a refusal says why', (tester) async {
-    tester.view.physicalSize = const Size(1080, 4200);
+    tester.view.physicalSize = const Size(1080, 4800);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
     final fake = FakeAccount();
@@ -94,7 +94,7 @@ void main() {
   });
 
   testWidgets('people are found and followed back', (tester) async {
-    tester.view.physicalSize = const Size(1080, 4200);
+    tester.view.physicalSize = const Size(1080, 4800);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
     final fake = FakeAccount();
@@ -133,7 +133,7 @@ void main() {
   });
 
   testWidgets('deleting asks for the phrase, then signs out', (tester) async {
-    tester.view.physicalSize = const Size(1080, 4200);
+    tester.view.physicalSize = const Size(1080, 4800);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
     final fake = FakeAccount();
